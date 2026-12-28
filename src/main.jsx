@@ -9,8 +9,10 @@ const initial={
  months:months.map((m,i)=>({month:m,people:{p1:{workouts:0,learning:0,applications:0,interviews:0,projects:0,certs:0,weight:'',notes:''},p2:{workouts:0,learning:0,applications:0,interviews:0,projects:0,certs:0,weight:'',notes:''}}})),
  shared:{weeklyGym:3,monthlyCheckin:true,challenge:'Train consistently, support each other, and celebrate progress.'}
 };
+const load=()=>{try{return JSON.parse(localStorage.getItem('couple2027')||'null')||initial}catch{return initial}};
 function App(){
- const [data,setData]=useState(initial); const [tab,setTab]=useState('overview'); const [month,setMonth]=useState(0); const [person,setPerson]=useState('p1'); const [editing,setEditing]=useState(false); const [showAdd,setShowAdd]=useState(false); const [newGoal,setNewGoal]=useState({title:'',person:'p1',type:'career'}); const [goals,setGoals]=useState(()=>JSON.parse(localStorage.getItem('couple2027-goals')||'[]'));
+ const [data,setData]=useState(load); const [tab,setTab]=useState('overview'); const [month,setMonth]=useState(0); const [person,setPerson]=useState('p1'); const [editing,setEditing]=useState(false); const [showAdd,setShowAdd]=useState(false); const [newGoal,setNewGoal]=useState({title:'',person:'p1',type:'career'}); const [goals,setGoals]=useState(()=>JSON.parse(localStorage.getItem('couple2027-goals')||'[]'));
+ useEffect(()=>localStorage.setItem('couple2027',JSON.stringify(data)),[data]); useEffect(()=>localStorage.setItem('couple2027-goals',JSON.stringify(goals)),[goals]);
  const updatePerson=(id,section,key,val)=>setData(d=>({...d,people:d.people.map(p=>p.id===id?{...p,[section]:{...p[section],[key]:val}}:p)}));
  const updateMonth=(id,key,val)=>setData(d=>({...d,months:d.months.map((m,i)=>i===month?{...m,people:{...m.people,[id]:{...m.people[id],[key]:val}}}:m)}));
  const totalWorkouts=data.months.reduce((s,m)=>s+m.people.p1.workouts+m.people.p2.workouts,0); const targetWorkouts=data.people.reduce((s,p)=>s+p.fitness.sessions,0)*12;
