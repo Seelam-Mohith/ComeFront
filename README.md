@@ -1,4 +1,4 @@
-# Better Together — 2027 Goal Tracker
+# Come Front — 2027 Goal Tracker
 
 A responsive React + Vite starter app for people to track fitness and career goals through 2027.
 
