@@ -154,6 +154,28 @@ grant execute on function public.create_workspace(jsonb) to authenticated;
 grant execute on function public.join_workspace(text) to authenticated;
 grant execute on function public.my_workspace() to authenticated;
 
+create or replace function public.save_workspace_data(p_data jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  update public.workspaces w
+  set data = coalesce(p_data, '{}'::jsonb)
+  where exists (
+    select 1 from public.workspace_members m
+    where m.workspace_id = w.id and m.user_id = uid
+  );
+  if not found then raise exception 'Workspace not found'; end if;
+end;
+$$;
+
+grant execute on function public.save_workspace_data(jsonb) to authenticated;
+
 drop policy if exists "members update own" on public.workspace_members;
 create policy "members update own" on public.workspace_members
   for update to authenticated using (user_id = auth.uid())
