@@ -1,12 +1,19 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import nodemailer from 'https://esm.sh/nodemailer@6.9.16';
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const resendKey = Deno.env.get('RESEND_API_KEY') || '';
-const fromEmail = Deno.env.get('FROM_EMAIL') || 'Come Front <onboarding@resend.dev>';
+const smtpUser = Deno.env.get('SMTP_USER') || '';
+const smtpPass = Deno.env.get('SMTP_PASS') || '';
 const appUrl = Deno.env.get('APP_URL') || 'https://come-front.vercel.app';
 
 const admin = createClient(supabaseUrl, serviceKey);
+const mailer = nodemailer.createTransport({
+  host: 'smtp.gmail.com',
+  port: 465,
+  secure: true,
+  auth: { user: smtpUser, pass: smtpPass },
+});
 
 async function sendEmail(to: string, displayName: string, date: string, isTest: boolean) {
   const subject = isTest ? 'Come Front — test reminder' : 'Come Front — log today’s progress';
@@ -18,17 +25,19 @@ async function sendEmail(to: string, displayName: string, date: string, isTest: 
       : `<p>Today is <b>${date}</b>. Take a minute to log your gym, steps, learning and notes for 2027.</p>`}
     <p><a href="${appUrl}" style="display:inline-block;background:#d8a78e;color:#0f1513;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open Come Front</a></p>
   </div>`;
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: fromEmail, to: [to], subject, html }),
-  });
-  if (!res.ok) console.error('Resend failed', res.status, await res.text());
-  return res.ok;
+  try {
+    await mailer.sendMail({ from: `Come Front <${smtpUser}>`, to, subject, html });
+    return true;
+  } catch (error) {
+    console.error('Gmail SMTP failed', error);
+    return false;
+  }
 }
 
 Deno.serve(async (req) => {
-  if (!resendKey) return new Response(JSON.stringify({ error: 'RESEND_API_KEY is not set' }), { status: 500 });
+  if (!smtpUser || !smtpPass) {
+    return new Response(JSON.stringify({ error: 'SMTP_USER and SMTP_PASS must be set' }), { status: 500 });
+  }
 
   let body: { test?: boolean } = {};
   try { body = await req.json(); } catch { body = {}; }
