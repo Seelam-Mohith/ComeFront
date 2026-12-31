@@ -50,9 +50,83 @@ drop policy if exists "members read own" on public.workspace_members;
 create policy "members read own" on public.workspace_members
   for select to authenticated using (user_id = auth.uid() or workspace_id in (select public.my_workspace_ids()));
 
-drop policy if exists "members insert own" on public.workspace_members;
-create policy "members insert own" on public.workspace_members
-  for insert to authenticated with check (user_id = auth.uid());
+create or replace function public.enforce_max_two_members()
+returns trigger
+language plpgsql
+as $$
+begin
+  if (select count(*) from public.workspace_members where workspace_id = new.workspace_id) > 2 then
+    raise exception 'This space is full';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists workspace_members_max_two on public.workspace_members;
+create trigger workspace_members_max_two before insert on public.workspace_members
+  for each row execute function public.enforce_max_two_members();
+
+create or replace function public.create_workspace(p_data jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  code text;
+  ws public.workspaces;
+  display text;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if exists (select 1 from public.workspace_members where user_id = uid) then
+    raise exception 'You already belong to a workspace';
+  end if;
+  loop
+    code := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+    exit when not exists (select 1 from public.workspaces where join_code = code);
+  end loop;
+  display := coalesce(nullif((select raw_user_meta_data->>'display_name' from auth.users where id = uid), ''), split_part((select email from auth.users where id = uid), '@', 1));
+  insert into public.workspaces (join_code, name, data)
+  values (code, 'Come Front', coalesce(p_data, '{}'::jsonb)) returning * into ws;
+  insert into public.workspace_members (workspace_id, user_id, person_id, display_name)
+  values (ws.id, uid, 'p1', display);
+  return jsonb_build_object('workspace_id', ws.id, 'join_code', ws.join_code, 'person_id', 'p1', 'data', ws.data, 'display_name', display);
+end;
+$$;
+
+create or replace function public.join_workspace(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  code text := upper(trim(coalesce(p_code, '')));
+  ws public.workspaces;
+  cnt int;
+  pid text;
+  display text;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if exists (select 1 from public.workspace_members where user_id = uid) then
+    raise exception 'You already belong to a workspace';
+  end if;
+  select * into ws from public.workspaces where join_code = code for update;
+  if not found then raise exception 'Invite code not found'; end if;
+  select count(*) into cnt from public.workspace_members where workspace_id = ws.id;
+  if cnt >= 2 then raise exception 'This space is full'; end if;
+  pid := case when exists (select 1 from public.workspace_members where workspace_id = ws.id and person_id = 'p1') then 'p2' else 'p1' end;
+  display := coalesce(nullif((select raw_user_meta_data->>'display_name' from auth.users where id = uid), ''), split_part((select email from auth.users where id = uid), '@', 1));
+  insert into public.workspace_members (workspace_id, user_id, person_id, display_name)
+  values (ws.id, uid, pid, display);
+  return jsonb_build_object('workspace_id', ws.id, 'join_code', ws.join_code, 'person_id', pid, 'data', ws.data, 'display_name', display);
+end;
+$$;
+
+grant execute on function public.create_workspace(jsonb) to authenticated;
+grant execute on function public.join_workspace(text) to authenticated;
 
 drop policy if exists "members update own" on public.workspace_members;
 create policy "members update own" on public.workspace_members
