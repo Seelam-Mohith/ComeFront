@@ -1,6 +1,8 @@
 # Come Front — 2027 Goal Tracker
 
-A responsive React + Vite starter app for people to track fitness and career goals through 2027.
+Live site: https://come-front.vercel.app/
+
+A dark-themed React + Vite app for tracking fitness and career goals through 2027, with a daily calendar and optional Supabase sync.
 
 ## Run locally
 
@@ -13,7 +15,8 @@ A responsive React + Vite starter app for people to track fitness and career goa
 - Overview dashboard with year-to-date metrics and a 12-month timeline.
 - Individual fitness targets: starting/target weight, gym sessions per month, daily steps.
 - Individual career targets: current/target salary, skills, learning hours, certifications, projects and applications.
-- Monthly check-in for each person: workouts, weight, learning hours, applications, interviews, projects, certifications and notes.
+- Daily calendar for workouts, steps, learning, applications, weight and notes, plus a monthly check-in summary.
+- Account sign-in modal with optional Supabase Auth and shared-workspace sync (`.env.example`, `supabase/`).
 - Editable names and targets.
 - Responsive layout for desktop and mobile.
 - Automatic save to browser localStorage and JSON backup export.
