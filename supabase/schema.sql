@@ -141,7 +141,19 @@ as $$
     'reminder_hour', m.reminder_hour,
     'join_code', w.join_code,
     'name', w.name,
-    'data', w.data
+    'data', w.data,
+    'members', coalesce(
+      (select jsonb_agg(
+        jsonb_build_object(
+          'user_id', wm.user_id,
+          'person_id', wm.person_id,
+          'display_name', wm.display_name
+        ) order by wm.created_at
+      )
+      from public.workspace_members wm
+      where wm.workspace_id = m.workspace_id),
+      '[]'::jsonb
+    )
   )
   from public.workspace_members m
   join public.workspaces w on w.id = m.workspace_id
