@@ -125,8 +125,34 @@ begin
 end;
 $$;
 
+create or replace function public.my_workspace()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'workspace_id', m.workspace_id,
+    'user_id', m.user_id,
+    'person_id', m.person_id,
+    'display_name', m.display_name,
+    'reminders_enabled', m.reminders_enabled,
+    'reminder_hour', m.reminder_hour,
+    'join_code', w.join_code,
+    'name', w.name,
+    'data', w.data
+  )
+  from public.workspace_members m
+  join public.workspaces w on w.id = m.workspace_id
+  where m.user_id = auth.uid()
+  order by m.created_at desc
+  limit 1;
+$$;
+
 grant execute on function public.create_workspace(jsonb) to authenticated;
 grant execute on function public.join_workspace(text) to authenticated;
+grant execute on function public.my_workspace() to authenticated;
 
 drop policy if exists "members update own" on public.workspace_members;
 create policy "members update own" on public.workspace_members
