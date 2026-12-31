@@ -2,13 +2,49 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const resendKey = Deno.env.get('RESEND_API_KEY')!;
+const resendKey = Deno.env.get('RESEND_API_KEY') || '';
 const fromEmail = Deno.env.get('FROM_EMAIL') || 'Come Front <onboarding@resend.dev>';
-const appUrl = Deno.env.get('APP_URL') || 'http://localhost:5173';
+const appUrl = Deno.env.get('APP_URL') || 'https://come-front.vercel.app';
 
-Deno.serve(async () => {
-  const admin = createClient(supabaseUrl, serviceKey);
-  const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const admin = createClient(supabaseUrl, serviceKey);
+
+async function sendEmail(to: string, displayName: string, date: string, isTest: boolean) {
+  const subject = isTest ? 'Come Front — test reminder' : 'Come Front — log today’s progress';
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px;color:#e8f0ea;background:#0f1513;border-radius:12px">
+    <h2 style="color:#d8a78e;margin:0 0 12px">Come Front</h2>
+    <p>Hi ${displayName || 'there'},</p>
+    ${isTest
+      ? `<p>This is a test reminder — your daily emails are set up correctly.</p>`
+      : `<p>Today is <b>${date}</b>. Take a minute to log your gym, steps, learning and notes for 2027.</p>`}
+    <p><a href="${appUrl}" style="display:inline-block;background:#d8a78e;color:#0f1513;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open Come Front</a></p>
+  </div>`;
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: fromEmail, to: [to], subject, html }),
+  });
+  if (!res.ok) console.error('Resend failed', res.status, await res.text());
+  return res.ok;
+}
+
+Deno.serve(async (req) => {
+  if (!resendKey) return new Response(JSON.stringify({ error: 'RESEND_API_KEY is not set' }), { status: 500 });
+
+  let body: { test?: boolean } = {};
+  try { body = await req.json(); } catch { body = {}; }
+  const date = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  if (body.test) {
+    const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+    if (!token) return new Response(JSON.stringify({ error: 'Not signed in' }), { status: 401 });
+    const { data: { user }, error: authErr } = await admin.auth.getUser(token);
+    if (authErr || !user) return new Response(JSON.stringify({ error: 'Invalid session' }), { status: 401 });
+    const { data: mem } = await admin.from('workspace_members').select('display_name, email:auth.users!inner(email)').eq('user_id', user.id).maybeSingle();
+    const to = mem?.email?.email || user.email;
+    if (!to) return new Response(JSON.stringify({ error: 'No email on account' }), { status: 400 });
+    const ok = await sendEmail(to, mem?.display_name || '', date, true);
+    return new Response(JSON.stringify({ ok, date, to }), { status: ok ? 200 : 502, headers: { 'Content-Type': 'application/json' } });
+  }
 
   const { data: members, error } = await admin
     .from('workspace_members')
@@ -17,33 +53,19 @@ Deno.serve(async () => {
 
   if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
 
-  const utcHour = new Date().getUTCHours();
-  const istHour = (utcHour + 5.5) % 24;
+  const istHour = Math.floor((new Date().getUTCHours() + 5.5) % 24);
   let sent = 0;
-
   for (const m of members ?? []) {
-    if (Math.floor(istHour) !== m.reminder_hour) continue;
-    const day = m.workspace?.data?.days?.[today]?.[m.person_id];
+    if (istHour !== m.reminder_hour) continue;
+    const day = m.workspace?.data?.days?.[date]?.[m.person_id];
     const filled = day && (['workouts', 'steps', 'learning', 'applications'].some((k) => Number(day[k]) > 0) || !!day.notes);
     if (filled) continue;
-
     const to = m.email?.email;
     if (!to) continue;
-
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [to],
-        subject: 'Come Front — log today’s progress',
-        html: `<p>Hi ${m.display_name || 'there'},</p><p>Today is ${today}. Take a minute to log your gym, steps, learning and notes in Come Front.</p><p><a href="${appUrl}">Open Come Front</a></p>`,
-      }),
-    });
-    if (res.ok) sent++;
+    if (await sendEmail(to, m.display_name, date, false)) sent++;
   }
 
-  return new Response(JSON.stringify({ date: today, sent }), {
+  return new Response(JSON.stringify({ date, istHour, sent }), {
     headers: { 'Content-Type': 'application/json' },
   });
 });
